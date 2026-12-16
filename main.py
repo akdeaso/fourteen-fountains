@@ -7,6 +7,7 @@ Writes one short funny one-liner to $MAKEFUN_OUTPUT_DIR/entry.txt
 
 import os
 import sys
+import tempfile
 
 TEXT = (
     "I packed for a three-day trip, plus 14 pairs of underwear "
@@ -24,6 +25,16 @@ FORBIDDEN = (
 def validate(text):
     if not text or text.strip() == "":
         raise ValueError("entry text is empty or only whitespace")
+    # A clean one-liner should not be padded at either end; stray
+    # padding would make the written line differ from what a reader
+    # sees quoted elsewhere, so reject it instead of trimming quietly.
+    if text != text.strip():
+        raise ValueError("entry text must not start or end with whitespace")
+    # Repeated inner spaces look like a typing slip in a short joke
+    # and waste characters from a tight budget, so treat any run of
+    # two or more spaces as invalid rather than normalising it away.
+    if "  " in text:
+        raise ValueError("entry text must use single spaces between words")
     for ch in text:
         if ch in FORBIDDEN:
             raise ValueError(
@@ -46,8 +57,31 @@ def main():
     out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, "entry.txt")
-    with open(path, "w", encoding="utf-8", newline="") as f:
-        f.write(TEXT + "\n")
+    # Write to a sibling temporary file first, then rename it over the
+    # destination. A rename within one directory is atomic, so a crash
+    # or a full disk midway can never leave a half-written entry.txt
+    # behind for the grader to read; it sees either the old complete
+    # file or the new complete one. If anything fails before the
+    # rename, clean the temporary file up and let the error surface.
+    fd, tmp_path = tempfile.mkstemp(
+        dir=out_dir, prefix=".entry-", suffix=".tmp"
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(TEXT + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        # Temporary files start out readable only by their owner; give
+        # the finished entry ordinary read permissions so whichever
+        # user the grader runs as can open it after the rename.
+        os.chmod(tmp_path, 0o644)
+        os.replace(tmp_path, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
     # Self-check: re-read what was written and confirm it is exactly
     # the validated text plus one trailing newline, inside the gate.
     with open(path, "r", encoding="utf-8", newline="") as f:

@@ -20,11 +20,14 @@ and the laugh lands on the last word.
 ## How it runs
 
 `main.py` uses only the Python standard library. It validates the line
-(non-empty, one line, no control or line-separator characters, written
-file between 1 and 200 characters), writes it plus a single trailing
+(non-empty, one line, no leading or trailing whitespace, single spaces
+between words, no control or line-separator characters, written file
+between 1 and 200 characters), then writes it plus a single trailing
 newline to `$MAKEFUN_OUTPUT_DIR/entry.txt` (falling back to
-`/output/entry.txt`), then reads the file back and checks it matches
-exactly before exiting.
+`/output/entry.txt`). The write is atomic: the line first lands in a
+temporary file in the same directory and is renamed into place, so an
+interrupted run cannot leave a partial entry behind. Finally the file
+is read back and checked to match exactly before exiting.
 
 ```bash
 MAKEFUN_OUTPUT_DIR=/tmp/fourteen-fountains-out python3 main.py
